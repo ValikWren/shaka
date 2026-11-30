@@ -5,15 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Reproductor</title>
 
-<link rel="stylesheet" type="text/css" referrerpolicy="no-referrer" href="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.0/controls.min.css">
-<link href="https://vjs.zencdn.net/8.6.1/video-js.css" rel="stylesheet">
-
-<script src="https://cdn.jsdelivr.net/npm/mux.js@5.5.3/dist/mux.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.0/shaka-player.ui.js"></script>
-<script src="https://vjs.zencdn.net/8.6.1/video.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/videojs-contrib-eme@5.0.1/dist/videojs-contrib-eme.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+<script>
+window.tloLib = function (srcs, cb, ko) {
+  srcs = [].concat(srcs); var n = srcs.length, bad = false;
+  if (!n) { cb(); return; }
+  srcs.forEach(function (u) {
+    var css = /\.css(\?|$)/.test(u), el = document.createElement(css ? "link" : "script");
+    if (css) { el.rel = "stylesheet"; el.href = u; } else { el.src = u; el.async = false; el.referrerPolicy = "no-referrer"; }
+    el.onload = function () { if (--n === 0) (bad && ko ? ko : cb)(); };
+    el.onerror = function () { bad = true; if (--n === 0) (ko || cb)(); };
+    document.head.appendChild(el);
+  });
+};
+(function () {
+  try {
+    var q = new URLSearchParams(location.search), u = q.get("u");
+    if (!u) return;
+    u = u.replace(/-/g, "+").replace(/_/g, "/"); while (u.length % 4) u += "=";
+    var l = decodeURIComponent(escape(atob(u))).split("?")[0].toLowerCase();
+    if (q.get("drm") === "1" || /\.(mpd|mp4|ts)$/.test(l)) return;
+    var w = window.tloHls = { done: false, cbs: [] };
+    var fin = function () { w.done = true; var c = w.cbs.splice(0); c.forEach(function (f) { try { f(); } catch (e) {} }); };
+    var s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"; s.async = true; s.referrerPolicy = "no-referrer";
+    s.onload = fin; s.onerror = fin; document.head.appendChild(s);
+  } catch (e) {}
+})();
+</script>
 
 <style>
     :root {
@@ -1119,12 +1137,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var tloMode = !!window.tloPlayer;
 
+    var CDN_MPEGTS = 'https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js';
     if (tloMode) {
         startTlo(mediaUrl, needsDrm);
     } else if (needsDrm) {
-        startShaka(mediaUrl);
+        window.tloLib(['https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.0/controls.min.css', 'https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.0/shaka-player.ui.js'], function () { startShaka(mediaUrl); });
     } else {
-        startVideoJs(mediaUrl);
+        window.tloLib(['https://vjs.zencdn.net/8.6.1/video-js.css', 'https://cdn.jsdelivr.net/npm/mux.js@5.5.3/dist/mux.min.js', 'https://vjs.zencdn.net/8.6.1/video.min.js'], function () {
+            window.tloLib(['https://cdn.jsdelivr.net/npm/videojs-contrib-eme@5.0.1/dist/videojs-contrib-eme.min.js', CDN_MPEGTS, 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js'], function () { startVideoJs(mediaUrl); });
+        });
     }
 
     function startShaka(url) {
@@ -1409,6 +1430,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 keys = m.clearKeys || null;
                 begin('shaka');
             });
+        } else if (window.tloHls && !window.tloHls.done) {
+            window.tloHls.cbs.push(function () { begin(engineFor()); });
+            setTimeout(function () { if (!window.tloHls.done) { window.tloHls.done = true; var c = window.tloHls.cbs.splice(0); c.forEach(function (f) { f(); }); } }, 8000);
         } else {
             begin(engineFor());
         }
