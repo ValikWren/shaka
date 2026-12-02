@@ -541,6 +541,7 @@ document.addEventListener('dragstart', function(e) { e.preventDefault(); });
       hWaitAt = 0; hPlaying = false; CANC = false;
       if (!rc) { HS = []; HW = []; HSTALL = 0; HSTALLT = 0; RC_N = 0; clearTimeout(RC_T); RC_T = null; }
       if (!rc) qSelU = null;
+      if (!rc && SPD !== 1) setSpd(1);
       pState(rc ? "recon" : "load");
       usedOrig = false; masterUrl = urlDvr;
 
@@ -766,6 +767,22 @@ document.addEventListener('dragstart', function(e) { e.preventDefault(); });
     function openE() { pmOpen("EMISIÓN", eRows(), "No hay otras emisiones para este canal."); }
     function openQ() { pmOpen("CALIDAD", qRows(), "Este canal solo ofrece una calidad."); }
     function openA() { pmOpen("PISTA DE AUDIO", aRows(), "Este canal solo tiene una pista de audio."); }
+    var SPD = 1, SPDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    function spdLabel(x) { return x === 1 ? "Normal" : String(x).replace(".", ",") + "x"; }
+    function setSpd(x) { SPD = x; try { v.playbackRate = x; } catch (e) {} }
+    function openSpd() {
+      pmOpen("VELOCIDAD", SPDS.map(function (x) {
+        return { t: spdLabel(x), on: x === SPD, f: function () { setSpd(x); pToast("Velocidad: " + spdLabel(x)); } };
+      }), "");
+    }
+    every(function () {
+      if (SPD === 1) return;
+      var r = sRng();
+      if (!r) { setSpd(1); return; }
+      var lim = (ENG === "hls" && H && H.liveSyncPosition) ? H.liveSyncPosition - v.currentTime : r[1] - v.currentTime;
+      if (SPD > 1 && !v.paused && (lim < 1.5 || hBuf() < 1.5)) { setSpd(1); pToast("Has llegado al directo · velocidad normal"); return; }
+      if (v.playbackRate !== SPD) { try { v.playbackRate = SPD; } catch (e) {} }
+    }, 1000);
     var pipOK = !!(document.pictureInPictureEnabled && v.requestPictureInPicture);
     if (pipOK) btn("pip").style.display = "";
     function togglePip() {
@@ -797,6 +814,7 @@ document.addEventListener('dragstart', function(e) { e.preventDefault(); });
     }
     function goLive() {
       var r = sRng();
+      if (SPD !== 1) setSpd(1);
       if (r && (ENG === "shaka" || ENG === "hls")) { pToast("Volviendo al directo"); try { v.currentTime = (ENG === "hls" && H && H.liveSyncPosition) ? H.liveSyncPosition : r[1] - 1; } catch (e) {} if (v.paused) v.play().catch(function () {}); return; }
       pToast("Volviendo al directo"); pState("load"); setSrc(ENG !== "native" ? url : (qSelU || (usedOrig ? url : urlDvr)), true);
     }
@@ -886,6 +904,7 @@ document.addEventListener('dragstart', function(e) { e.preventDefault(); });
       if (eList().length > 1) R.push({ t: "Emisión", f: function () { setTimeout(openE, 0); } });
       if (qRows().length) R.push({ t: "Calidad" + (v.videoHeight ? " · " + v.videoHeight + "p" : ""), f: function () { setTimeout(openQ, 0); } });
       if (aRows().length) R.push({ t: "Pista de audio", f: function () { setTimeout(openA, 0); } });
+      if (sRng()) R.push({ t: "Velocidad · " + spdLabel(SPD), f: function () { setTimeout(openSpd, 0); } });
       if (pipOK) R.push({ t: "Imagen en imagen", f: togglePip });
       R.push({ t: "Estado de la conexión", f: function () { setTimeout(openHealth, 0); } });
       pmOpen("MÁS OPCIONES", R);
